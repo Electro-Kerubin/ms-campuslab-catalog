@@ -12,6 +12,9 @@ import org.springframework.data.repository.query.Param;
 public interface ResourceStockMovementRepository extends JpaRepository<ResourceStockMovement, Long> {
     List<ResourceStockMovement> findByResourceIdOrderByOccurredAtDesc(Long resourceId);
 
+    /** Los movimientos más recientes, para el historial de la pantalla. */
+    List<ResourceStockMovement> findTop100ByResourceIdOrderByOccurredAtDesc(Long resourceId);
+
     /**
      * Suma neta de los movimientos de un tipo dado para una reserva y un recurso
      * (RESERVA resta, DEVOLUCION suma). Un resultado negativo = unidades que esa reserva

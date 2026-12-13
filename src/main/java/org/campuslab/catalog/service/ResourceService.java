@@ -1,5 +1,9 @@
 package org.campuslab.catalog.service;
 
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.Authentication;
+import org.campuslab.catalog.dto.StockMovementDTO;
 import java.util.List;
 
 import org.campuslab.catalog.dto.BookingStockDTO;
@@ -116,18 +120,35 @@ public class ResourceService {
                 .orElseThrow(() -> new IllegalStateException("El recurso '" + resource.getName()
                         + "' no maneja stock (tipo " + resource.getResourceType() + ")"));
 
+        boolean sinUnidades = stock.getQuantityTotal() == 0;
         int nuevoDisponible = stock.getQuantityAvailable() + dto.delta();
         if (nuevoDisponible < 0) {
             throw new IllegalStateException("Stock insuficiente: disponible="
                     + stock.getQuantityAvailable() + ", delta=" + dto.delta());
         }
+        if (Boolean.TRUE.equals(dto.increaseTotal()) && dto.delta() > 0) {
+            // Unidades nuevas: entran al inventario, así que suman al total además del disponible
+            stock.setQuantityTotal(stock.getQuantityTotal() + dto.delta());
+        }
         if (nuevoDisponible > stock.getQuantityTotal()) {
             throw new IllegalStateException("Excede la cantidad total (" + stock.getQuantityTotal()
                     + "): resultado=" + nuevoDisponible);
         }
+        if (Boolean.TRUE.equals(dto.decreaseTotal()) && dto.delta() < 0) {
+            // Baja definitiva: solo se pueden dar de baja unidades disponibles, así que las prestadas no se tocan
+            stock.setQuantityTotal(stock.getQuantityTotal() + dto.delta());
+        }
         stock.setQuantityAvailable(nuevoDisponible);
         stockRepository.save(stock);
         syncStatusWithStock(resource, stock);
+        // Un equipo sin ninguna unidad queda de baja; si después se compran más, vuelve a estar disponible
+        if (resource.getResourceType() == ResourceType.EQUIPO) {
+            if (stock.getQuantityTotal() == 0) {
+                resource.setStatus(ResourceStatus.BAJA);
+            } else if (sinUnidades && resource.getStatus() == ResourceStatus.BAJA) {
+                resource.setStatus(ResourceStatus.DISPONIBLE);
+            }
+        }
         movementRepository.save(toMovement(resource, dto));
         return toDtoWithDetails(resource);
     }
@@ -222,6 +243,7 @@ public class ResourceService {
                 .quantity(quantity)
                 .referenceBookingId(bookingId)
                 .note(note)
+                .performedBy(currentUser())
                 .build();
     }
 
@@ -247,6 +269,24 @@ public class ResourceService {
         }
     }
 
+    /** Historial de stock de un recurso, del más reciente al más antiguo (hasta 100). */
+    public List<StockMovementDTO> findMovements(Long resourceId) {
+        getResource(resourceId);
+        return movementRepository.findTop100ByResourceIdOrderByOccurredAtDesc(resourceId).stream()
+                .map(m -> new StockMovementDTO(m.getId(), m.getMovementType(), m.getQuantity(),
+                        m.getReferenceBookingId(), m.getOccurredAt(), m.getNote(), m.getPerformedBy()))
+                .toList();
+    }
+
+    /** Nombre (o correo) de quien hace la petición; null si no viene de un usuario. */
+    private static String currentUser() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !(authentication.getPrincipal() instanceof Jwt jwt)) return null;
+        String name = jwt.getClaimAsString("name");
+        if (name != null && !name.isBlank()) return name;
+        return jwt.hasClaim("email") ? jwt.getClaimAsString("email") : jwt.getClaimAsString("preferred_username");
+    }
+
     private ResourceStockMovement toMovement(Resource resource, StockUpdateDTO dto) {
 
         MovementType type;
@@ -261,6 +301,7 @@ public class ResourceService {
                 .quantity(dto.delta())
                 .referenceBookingId(dto.referenceBookingId())
                 .note(dto.note())
+                .performedBy(currentUser())
                 .build();
     }
 
