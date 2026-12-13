@@ -27,6 +27,8 @@ public class SecurityConfig {
         http.csrf(csrf -> csrf.disable())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
+                // El historial trae nombres de personas: no es para cualquier usuario
+                .requestMatchers(HttpMethod.GET, "/api/catalog/resources/*/movements").hasAnyRole("ADMIN", "TECNICO")
                 .requestMatchers(HttpMethod.GET, "/api/catalog/**").authenticated()
                 // El técnico aprueba/devuelve reservas (ms-bookings) y eso mueve el stock del equipo;
                 // solo puede hacerlo por estos endpoints, no ajustar stock libremente (eso sigue siendo ADMIN).

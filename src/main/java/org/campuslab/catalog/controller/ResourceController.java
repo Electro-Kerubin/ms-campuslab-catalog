@@ -1,5 +1,6 @@
 package org.campuslab.catalog.controller;
 
+import org.campuslab.catalog.dto.StockMovementDTO;
 import java.util.List;
 
 import org.campuslab.catalog.dto.BookingStockDTO;
@@ -51,6 +52,11 @@ public class ResourceController {
     @PutMapping("/{id}")
     public ResourceResponseDTO update(@PathVariable Long id, @Valid @RequestBody ResourceUpdateDTO dto) {
         return service.update(id, dto);
+    }
+
+    @GetMapping("/{id}/movements")
+    public List<StockMovementDTO> getMovements(@PathVariable Long id) {
+        return service.findMovements(id);
     }
 
     @PutMapping("/{id}/stock")
