@@ -176,6 +176,49 @@ class ResourceServiceTest {
     }
 
     @Test
+    void adjustStock_laBajaDefinitivaDescuentaElTotalYSinUnidadesElEquipoQuedaDeBaja() {
+        Resource equipo = equipo(10L);
+        when(resourceRepository.findById(10L)).thenReturn(Optional.of(equipo));
+        ResourceStock st = stock(5, 3);
+        when(stockRepository.findByResourceId(10L)).thenReturn(Optional.of(st));
+
+        service.adjustStock(10L, new StockUpdateDTO(-1, null, "Baja definitiva", null, true));
+        assertThat(st.getQuantityAvailable()).isEqualTo(2);
+        assertThat(st.getQuantityTotal()).isEqualTo(4);
+
+        ResourceStock ultimo = stock(1, 1);
+        when(stockRepository.findByResourceId(10L)).thenReturn(Optional.of(ultimo));
+        service.adjustStock(10L, new StockUpdateDTO(-1, null, "Baja definitiva", null, true));
+        assertThat(ultimo.getQuantityTotal()).isZero();
+        assertThat(equipo.getStatus()).isEqualTo(org.campuslab.catalog.entity.ResourceStatus.BAJA);
+
+        service.adjustStock(10L, new StockUpdateDTO(2, null, "Compra", true, null));
+        assertThat(ultimo.getQuantityTotal()).isEqualTo(2);
+        assertThat(equipo.getStatus()).isEqualTo(org.campuslab.catalog.entity.ResourceStatus.DISPONIBLE);
+    }
+
+    @Test
+    void adjustStock_lasUnidadesNuevasSumanAlTotalYQuedaRegistradoQuienLasAgrego() {
+        when(resourceRepository.findById(10L)).thenReturn(Optional.of(equipo(10L)));
+        ResourceStock st = stock(5, 4);
+        when(stockRepository.findByResourceId(10L)).thenReturn(Optional.of(st));
+        var jwt = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("t").header("alg", "none")
+                .claim("name", "Ana Admin").build();
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken(jwt));
+        try {
+            service.adjustStock(10L, new StockUpdateDTO(3, null, "Compra", true, null));
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+
+        assertThat(st.getQuantityAvailable()).isEqualTo(7);
+        assertThat(st.getQuantityTotal()).isEqualTo(8); // 5 que había + 3 nuevas; la prestada sigue prestada
+        verify(movementRepository).save(org.mockito.ArgumentMatchers.argThat(m -> "Ana Admin".equals(m.getPerformedBy())
+                && "Compra".equals(m.getNote())));
+    }
+
+    @Test
     void adjustStock_reservaDeberiaDescontarYRegistrarMovimiento() {
         Resource recurso = equipo(10L);
         ResourceStock st = stock(5, 3);

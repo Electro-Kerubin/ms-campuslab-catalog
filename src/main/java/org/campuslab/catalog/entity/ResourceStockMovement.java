@@ -48,6 +48,9 @@ public class ResourceStockMovement {
     @Column(length = 255)
     private String note;
 
+    @Column(name = "performed_by")
+    private String performedBy;
+
     @PrePersist
     void onCreate() { this.occurredAt = LocalDateTime.now(); }
 }
